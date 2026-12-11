@@ -421,8 +421,41 @@ process_6g:
     mov di, c_exec
     call is_cmd
     test al, al
-    jz process_7
+    jz process_6h
     call do_exec
+    ret
+process_6h:
+    mov si, linebuf
+    mov di, c_dir
+    call is_cmd
+    test al, al
+    jz process_6i
+    call fs_mount
+    call fs_list
+    ret
+process_6i:
+    mov si, linebuf
+    mov di, c_type
+    call is_cmd
+    test al, al
+    jz process_6j
+    call fs_mount
+    mov si, linebuf
+    add si, 5
+    call parse_name
+    call fs_cat
+    ret
+process_6j:
+    mov si, linebuf
+    mov di, c_del
+    call is_cmd
+    test al, al
+    jz process_7
+    call fs_mount
+    mov si, linebuf
+    add si, 4
+    call parse_name
+    call fs_delete
     ret
 process_7:
     mov si, s_unknown
@@ -476,6 +509,10 @@ sys_int60:
     je sys_poll
     cmp ah, 5
     je sys_exit
+    cmp ah, 7
+    je sys_save
+    cmp ah, 8
+    je sys_load
     jmp sys_done
 sys_putc:
     call putc
@@ -492,6 +529,28 @@ sys_puts:
 sys_cursor:
     mov byte ptr [cur_row], dh
     mov byte ptr [cur_col], dl
+    jmp sys_done
+sys_save:
+    push di
+    push cx
+    mov di, fs_name
+    mov cx, 11
+    rep movsb
+    pop cx
+    pop di
+    call fs_mount
+    call fs_save
+    jmp sys_done
+sys_load:
+    push di
+    push cx
+    mov di, fs_name
+    mov cx, 11
+    rep movsb
+    pop cx
+    pop di
+    call fs_mount
+    call fs_load
     jmp sys_done
 sys_exit:
     mov sp, word ptr [app_sp]
@@ -906,12 +965,350 @@ sr_end:
     pop si
     ret
 
-do_help:
-    mov si, s_help
+disk_read:
+    push ax
+    push bx
+    push cx
+    push dx
+    mov word ptr [io_lba], ax
+    mov bx, di
+    xor ax, ax
+    mov es, ax
+    mov ax, word ptr [io_lba]
+    xor dx, dx
+    mov cx, 36
+    div cx
+    mov byte ptr [io_cyl], al
+    mov ax, dx
+    xor dx, dx
+    mov cx, 18
+    div cx
+    mov byte ptr [io_head], al
+    mov al, dl
+    inc al
+    mov byte ptr [io_sec], al
+    mov ah, 2
+    mov al, 1
+    mov ch, byte ptr [io_cyl]
+    mov cl, byte ptr [io_sec]
+    mov dh, byte ptr [io_head]
+    mov dl, 0
+    int 0x13
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+disk_write:
+    push ax
+    push bx
+    push cx
+    push dx
+    mov word ptr [io_lba], ax
+    mov bx, di
+    xor ax, ax
+    mov es, ax
+    mov ax, word ptr [io_lba]
+    xor dx, dx
+    mov cx, 36
+    div cx
+    mov byte ptr [io_cyl], al
+    mov ax, dx
+    xor dx, dx
+    mov cx, 18
+    div cx
+    mov byte ptr [io_head], al
+    mov al, dl
+    inc al
+    mov byte ptr [io_sec], al
+    mov ah, 3
+    mov al, 1
+    mov ch, byte ptr [io_cyl]
+    mov cl, byte ptr [io_sec]
+    mov dh, byte ptr [io_head]
+    mov dl, 0
+    int 0x13
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+fs_mount:
+    mov ax, 80
+    mov di, fs_buf
+    call disk_read
+    cmp word ptr [fs_buf], 0x464A
+    jne fs_format
+    cmp word ptr [fs_buf+2], 0x3153
+    jne fs_format
+    ret
+fs_format:
+    mov di, fs_buf
+    mov cx, 256
+    xor ax, ax
+    rep stosw
+    mov byte ptr [fs_buf], 0x4A
+    mov byte ptr [fs_buf+1], 0x46
+    mov byte ptr [fs_buf+2], 0x53
+    mov byte ptr [fs_buf+3], 0x31
+    mov word ptr [fs_buf+4], 81
+    mov word ptr [fs_buf+6], 0
+    mov ax, 80
+    mov di, fs_buf
+    call disk_write
+    ret
+
+fs_entry:
+    mov ax, word ptr [fs_idx]
+    mov bx, 16
+    mul bx
+    add ax, 8
+    add ax, fs_buf
+    ret
+
+fs_list:
+    mov word ptr [fs_idx], 0
+fsl_loop:
+    mov ax, word ptr [fs_idx]
+    cmp ax, word ptr [fs_buf+6]
+    jae fsl_done
+    call fs_entry
+    mov si, ax
+    cmp byte ptr [si], 0
+    je fsl_next
+    push si
+    mov cx, 8
+fsl_name:
+    lodsb
+    test al, al
+    jz fsl_pad
+    call putc
+    loop fsl_name
+    jmp fsl_ext
+fsl_pad:
+    mov al, 32
+    call putc
+    loop fsl_pad
+fsl_ext:
+    mov al, 46
+    call putc
+    mov cx, 3
+fsl_ext2:
+    lodsb
+    test al, al
+    jz fsl_ext3
+    call putc
+    loop fsl_ext2
+    jmp fsl_size
+fsl_ext3:
+    mov al, 32
+    call putc
+    loop fsl_ext3
+fsl_size:
+    mov al, 32
+    call putc
+    pop si
+    push si
+    mov ax, word ptr [si+14]
+    call putnum
+    mov al, 75
+    call putc
+    pop si
+    call newline
+fsl_next:
+    inc word ptr [fs_idx]
+    jmp fsl_loop
+fsl_done:
+    ret
+
+parse_name:
+    push si
+    push di
+    mov di, fs_name
+    mov cx, 11
+    mov al, 32
+    rep stosb
+    mov di, fs_name
+    mov cx, 8
+pn_l1:
+    mov al, byte ptr [si]
+    test al, al
+    jz pn_done
+    cmp al, 46
+    je pn_ext
+    mov byte ptr [di], al
+    inc si
+    inc di
+    loop pn_l1
+pn_skip:
+    cmp byte ptr [si], 46
+    jne pn_done
+pn_ext:
+    inc si
+    mov di, fs_name+8
+    mov cx, 3
+pn_l2:
+    mov al, byte ptr [si]
+    test al, al
+    jz pn_done
+    mov byte ptr [di], al
+    inc si
+    inc di
+    loop pn_l2
+pn_done:
+    pop di
+    pop si
+    ret
+
+fs_find:
+    mov word ptr [fs_idx], 0
+ff_loop:
+    mov ax, word ptr [fs_idx]
+    cmp ax, word ptr [fs_buf+6]
+    jae ff_fail
+    call fs_entry
+    mov di, ax
+    mov si, fs_name
+    mov cx, 11
+    push di
+    repe cmpsb
+    pop di
+    je ff_ok
+    inc word ptr [fs_idx]
+    jmp ff_loop
+ff_fail:
+    xor di, di
+    ret
+ff_ok:
+    ret
+
+fs_cat:
+    call fs_find
+    test di, di
+    jz fc_none
+    mov ax, word ptr [di+12]
+    mov word ptr [fs_lba], ax
+    mov ax, word ptr [di+14]
+    mov word ptr [fs_left], ax
+fc_loop:
+    cmp word ptr [fs_left], 0
+    jz fc_done
+    mov ax, word ptr [fs_lba]
+    mov di, io_buf
+    call disk_read
+    mov si, io_buf
+    mov cx, 512
+fc_chars:
+    lodsb
+    test al, al
+    jz fc_done
+    call putc
+    loop fc_chars
+    inc word ptr [fs_lba]
+    dec word ptr [fs_left]
+    jmp fc_loop
+fc_done:
+    call newline
+    ret
+fc_none:
+    mov si, s_nofile
     call puts
     call newline
     ret
 
+fs_delete:
+    call fs_find
+    test di, di
+    jz fc_none
+    mov byte ptr [di], 0
+    mov ax, 80
+    mov di, fs_buf
+    call disk_write
+    ret
+
+fs_save:
+    mov word ptr [fs_data], di
+    mov word ptr [fs_len], cx
+    mov ax, word ptr [fs_buf+6]
+    mov bx, 16
+    mul bx
+    add ax, 8
+    add ax, fs_buf
+    mov di, ax
+    mov si, fs_name
+    mov cx, 11
+fsv_copy:
+    mov al, byte ptr [si]
+    mov byte ptr [di], al
+    inc si
+    inc di
+    loop fsv_copy
+    mov byte ptr [di], 0
+    inc di
+    mov ax, word ptr [fs_buf+4]
+    mov word ptr [di], ax
+    mov ax, word ptr [fs_len]
+    add ax, 511
+    mov cl, 9
+    shr ax, cl
+    mov word ptr [fs_newsecs], ax
+    mov word ptr [di+2], ax
+    add ax, word ptr [fs_buf+4]
+    mov word ptr [fs_buf+4], ax
+    inc word ptr [fs_buf+6]
+    mov ax, 80
+    mov di, fs_buf
+    call disk_write
+    mov ax, word ptr [fs_buf+4]
+    sub ax, word ptr [fs_newsecs]
+    mov word ptr [fs_lba], ax
+    mov word ptr [fs_left], 0
+    mov di, word ptr [fs_data]
+fsv_loop:
+    mov ax, word ptr [fs_left]
+    cmp ax, word ptr [fs_newsecs]
+    jae fsv_done
+    mov ax, word ptr [fs_lba]
+    call disk_write
+    add di, 512
+    inc word ptr [fs_lba]
+    inc word ptr [fs_left]
+    jmp fsv_loop
+fsv_done:
+    ret
+
+fs_load:
+    call fs_find
+    test di, di
+    jz fl_none
+    mov ax, word ptr [di+12]
+    mov word ptr [fs_lba], ax
+    mov ax, word ptr [di+14]
+    mov word ptr [fs_left], ax
+    mov word ptr [fs_newsecs], ax
+fl_loop:
+    cmp word ptr [fs_left], 0
+    jz fl_done
+    mov ax, word ptr [fs_lba]
+    call disk_read
+    add di, 512
+    inc word ptr [fs_lba]
+    dec word ptr [fs_left]
+    jmp fl_loop
+fl_done:
+    mov ax, word ptr [fs_newsecs]
+    mov cl, 9
+    shl ax, cl
+    mov cx, ax
+    ret
+fl_none:
+    xor cx, cx
+    ret
+
+do_help:
+    mov si, s_help
 gui_main:
     mov ax, 0x0011
     int 0x10
@@ -2558,6 +2955,24 @@ kw_wait: db 87, 65, 73, 84, 0
 kw_end: db 69, 78, 68, 0
 script_data: db {{SCRIPT_DATA}}
 bcd_lo: db 0
+io_lba: dw 0
+io_cyl: db 0
+io_head: db 0
+io_sec: db 0
+io_buf: db {{ZEROS512}}
+fs_buf: db {{ZEROS512}}
+fs_name: db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+fs_idx: dw 0
+fs_lba: dw 0
+fs_left: dw 0
+fs_newsecs: dw 0
+fs_data: dw 0
+fs_len: dw 0
+notes_name: db 78, 79, 84, 69, 83, 32, 32, 32, 84, 88, 84
+c_dir: db {{C_DIR}}
+c_type: db {{C_TYPE}}
+c_del: db {{C_DEL}}
+s_nofile: db {{S_NOFILE}}
 c_run: db {{C_RUN}}
 s_noapp: db {{S_NOAPP}}
 s_badapp: db {{S_BADAPP}}

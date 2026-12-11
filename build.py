@@ -183,6 +183,10 @@ MESSAGES = {
     "C_DATE": b"DATE",
     "C_BEEP": b"BEEP",
     "C_EXEC": b"EXEC",
+    "C_DIR": b"DIR",
+    "C_TYPE": b"TYPE",
+    "C_DEL": b"DEL",
+    "S_NOFILE": b"FILE NOT FOUND.",
     "C_RUN": b"RUN",
     "S_NOAPP": b"NO SUCH APP. TRY APPS.",
     "S_BADAPP": b"BAD APP FORMAT.",
@@ -322,6 +326,7 @@ def make_boot_sector():
 def substitute(src):
     src = src.replace("{{BUF1920}}", ",".join(["0"] * 1920))
     src = src.replace("{{BODY200}}", ",".join(["0"] * 200))
+    src = src.replace("{{ZEROS512}}", ",".join(["0"] * 512))
     for name, data in MESSAGES.items():
         payload = data if data.endswith(b"\x00") else data + b"\x00"
         src = src.replace("{{%s}}" % name, db(payload))

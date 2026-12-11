@@ -46,6 +46,11 @@ main:
     jmp main
 do_save:
     mov byte ptr [saved], 1
+    mov si, save_name
+    mov di, buf
+    mov cx, 1920
+    mov ah, 7
+    int 0x60
     call render
     jmp main
 set_md:
@@ -287,6 +292,7 @@ sample: db {{SAMPLE}}
 st_text: db {{ST_TEXT}}
 mode_letters: db 77, 67, 80
 saved_txt: db 83, 65, 86, 69, 68, 32
+save_name: db 78, 79, 84, 69, 83, 32, 32, 32, 84, 88, 84
 saved: db 0
 hl_tab: db 73, 70, 32, 70, 79, 82, 87, 72, 73, 68, 69, 70, 73, 78, 84, 82, 69, 84, 80, 82, 73, 73, 77, 80, 67, 76, 65
 kx: db 0

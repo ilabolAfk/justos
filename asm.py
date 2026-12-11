@@ -30,6 +30,7 @@ class AsmError(Exception):
 class Assembler:
     def __init__(self, org):
         self.org = org
+        self.force_near = False
         self.ks = Ks(KS_ARCH_X86, KS_MODE_16)
 
     def _split(self, src):
@@ -81,6 +82,8 @@ class Assembler:
         target = int(parts[0], 0)
         if mnem == "jmp":
             rel = target - (addr + 3)
+            if self.force_near:
+                return bytes([0xE9]) + (rel & 0xFFFF).to_bytes(2, "little")
             if short:
                 rel8 = target - (addr + 2)
                 if not -128 <= rel8 <= 127:
@@ -92,7 +95,7 @@ class Assembler:
             return bytes([0xE8]) + (rel & 0xFFFF).to_bytes(2, "little")
         cond = COND[mnem]
         rel8 = target - (addr + 2)
-        if short or -128 <= rel8 <= 127:
+        if not self.force_near and (short or -120 <= rel8 <= 120):
             if not -128 <= rel8 <= 127:
                 raise AsmError("short jcc out of range: " + mnem)
             return bytes([0x70 + cond, rel8 & 0xFF])
@@ -158,7 +161,7 @@ class Assembler:
             names.update(labels)
 
         table = {n: 0 for n in names}
-        for _ in range(20):
+        for _ in range(40):
             offsets = {}
             offset = 0
             for labels, text in items:
@@ -172,12 +175,30 @@ class Assembler:
         else:
             raise AsmError("label offsets did not converge")
 
-        out = bytearray()
-        table = offsets
-        for labels, text in items:
-            for name in labels:
-                if table[name] != len(out):
-                    raise AsmError("label drift at %s" % name)
-            if text:
-                out += self._encode(text, len(out), table, names)
-        return bytes(out), table
+        for attempt in range(2):
+            out = bytearray()
+            table = offsets
+            drift = False
+            for labels, text in items:
+                for name in labels:
+                    if table[name] != len(out):
+                        drift = True
+                if text:
+                    out += self._encode(text, len(out), table, names)
+            if not drift:
+                return bytes(out), table
+            self.force_near = True
+            table = {n: 0 for n in names}
+            for _ in range(40):
+                new_offsets = {}
+                offset = 0
+                for labels, text in items:
+                    for name in labels:
+                        new_offsets[name] = offset
+                    if text:
+                        offset += len(self._encode(text, offset, table, names))
+                if new_offsets == table:
+                    break
+                table = new_offsets
+            offsets = new_offsets
+        raise AsmError("assembly did not stabilise")
