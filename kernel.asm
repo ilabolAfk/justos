@@ -1304,6 +1304,37 @@ click_drag:
 click_inner:
     cmp byte ptr [fullscr], 0
     jne click_full
+    mov ax, word ptr [cx_pos]
+    cmp ax, 500
+    jb click_win_icon
+    cmp ax, 610
+    ja click_win_icon
+    mov bx, word ptr [cy_pos]
+    cmp bx, 105
+    jb click_win_icon
+    cmp bx, 150
+    jbe dk_edit
+    cmp bx, 175
+    jb click_win_icon
+    cmp bx, 220
+    jbe dk_snake
+    cmp bx, 245
+    jb click_win_icon
+    cmp bx, 290
+    jbe dk_pong
+    jmp click_win_icon
+dk_edit:
+    mov byte ptr [launch_idx], 0
+    jmp dk_go
+dk_snake:
+    mov byte ptr [launch_idx], 1
+    jmp dk_go
+dk_pong:
+    mov byte ptr [launch_idx], 2
+dk_go:
+    mov byte ptr [gui_exit], 2
+    ret
+click_win_icon:
     call click_icon
     ret
 click_full:
@@ -1671,8 +1702,8 @@ plot_noff:
     mov bl, byte ptr [gc]
     test bl, bl
     jz plot_black
-    mov ax, 0xA000
-    mov es, ax
+    mov dx, 0xA000
+    mov es, dx
     or byte ptr es:[di], al
     jmp plot_done
 plot_black:
@@ -2363,6 +2394,30 @@ draw_disk:
     ret
 
 draw_icons:
+    mov word ptr [gx], 520
+    mov word ptr [gy], 110
+    call draw_folder
+    mov word ptr [gx], 504
+    mov word ptr [gy], 146
+    mov byte ptr [gc], 0
+    mov si, m_btn_edit
+    call draw_text
+    mov word ptr [gx], 520
+    mov word ptr [gy], 180
+    call draw_folder
+    mov word ptr [gx], 504
+    mov word ptr [gy], 216
+    mov byte ptr [gc], 0
+    mov si, m_btn_snake
+    call draw_text
+    mov word ptr [gx], 520
+    mov word ptr [gy], 250
+    call draw_folder
+    mov word ptr [gx], 504
+    mov word ptr [gy], 286
+    mov byte ptr [gc], 0
+    mov si, m_btn_pong
+    call draw_text
     mov word ptr [gx], 520
     mov word ptr [gy], 40
     call draw_disk
