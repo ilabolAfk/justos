@@ -3,14 +3,4 @@ __pycache__/
 out/
 JustOS.iso
 *.png
-_patch*.py
-_k*.py
-_dbg*.py
-_t*.py
-_px.py
-_rows.py
-_relaunch.py
-_dscheck.py
-_clicktest.py
-_icontest.py
-_dbg*.py
+_*.py
